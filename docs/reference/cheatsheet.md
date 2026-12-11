@@ -139,7 +139,7 @@
 
 | 命令 | 用途 |
 |------|------|
-| `orb --version` | 查看 OrbStack 版本 |
+| `orb version` | 查看 OrbStack 版本 |
 | `docker version` | 查看 Docker 运行时 |
 | `docker compose version` | 查看 Compose |
 | `docker compose up -d` | 后台启动服务 |

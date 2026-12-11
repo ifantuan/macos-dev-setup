@@ -54,7 +54,7 @@ App Store 应用不默认进入自动安装路径，原因和 `mas` 策略见 [a
 | WeChat | 通讯 |
 | WeCom | 企业微信 |
 | WeChat Web DevTools | 小程序开发 |
-| QQ | 通讯 |
+| QQ | 通讯，需从腾讯官网手动安装 |
 | DingTalk | 协作 |
 | Feishu | 协作 |
 | Tencent Meeting | 会议 |

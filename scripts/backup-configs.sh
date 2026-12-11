@@ -221,7 +221,7 @@ select_all_items() {
   for entry in "${CATALOG_ENTRIES[@]}"; do
     parse_entry "$entry"
     if [[ "$ENTRY_RISK" == "sensitive" && "$INCLUDE_SENSITIVE" != "1" ]]; then
-      echo "==> 跳过敏感项 $ENTRY_NAME。需要备份时加 --include-sensitive。"
+      echo "==> 跳过敏感项 ${ENTRY_NAME}。需要备份时加 --include-sensitive。"
       continue
     fi
     add_selected_item "$ENTRY_NAME"

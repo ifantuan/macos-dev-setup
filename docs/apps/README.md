@@ -4,7 +4,7 @@
 
 | 文件 | 用途 |
 |------|------|
-| `ide.md` | JetBrains、VS Code、Cursor、Zed 等编辑器 |
+| `ide.md` | JetBrains、VS Code、Grok Build、Zed 等编辑器 |
 | `gui-apps.md` | 普通 GUI 应用用途清单 |
 | `app-store.md` | App Store 应用与 mas 策略 |
 

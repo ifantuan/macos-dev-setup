@@ -86,7 +86,7 @@ case "$PROFILE" in
     PROFILE_IS_EXAMPLE=1
     ;;
   *)
-    echo "未知 profile：$PROFILE。可选值：core, full, work-example, personal-example" >&2
+    echo "未知 profile：${PROFILE}。可选值：core, full, work-example, personal-example" >&2
     exit 1
     ;;
 esac
@@ -118,7 +118,7 @@ validate_target() {
   parent="$(dirname "$target")"
   while [[ "$parent" != "$HOME" && "$parent" != "/" ]]; do
     if [[ -L "$parent" && -d "$parent" ]]; then
-      echo "==> 将跳过 $target：父目录 $parent 是指向 $(readlink "$parent") 的链接，可能由其他工具管理。如需由本仓库接管，先将其替换为普通目录。" >&2
+      echo "==> 将跳过 ${target}：父目录 $parent 是指向 $(readlink "$parent") 的链接，可能由其他工具管理。如需由本仓库接管，先将其替换为普通目录。" >&2
       return 2
     fi
     if [[ -L "$parent" || ( -e "$parent" && ! -d "$parent" ) ]]; then
@@ -157,7 +157,7 @@ install_config() {
   local source="$1"
   local target="$2"
   if [[ "$SKIPPED_TARGETS" == *"|$target|"* ]]; then
-    echo "==> 跳过 $target：父目录为链接"
+    echo "==> 跳过 ${target}：父目录为链接"
     return 0
   fi
   backup_file "$target"

@@ -78,7 +78,7 @@ case "$PYTHON_PROVIDER" in
   pyenv|uv)
     ;;
   *)
-    echo "未知 Python 安装方式：$PYTHON_PROVIDER。可选值：pyenv, uv" >&2
+    echo "未知 Python 安装方式：${PYTHON_PROVIDER}。可选值：pyenv, uv" >&2
     exit 1
     ;;
 esac
@@ -108,7 +108,7 @@ require_command() {
 install_node() {
   require_command fnm || return
   require_command pnpm || return
-  echo "==> 安装 Node.js $NODE_VERSION；pnpm 由 Homebrew 管理"
+  echo "==> 安装 Node.js ${NODE_VERSION}；pnpm 由 Homebrew 管理"
   local environment
   if [[ "$DRY_RUN" != "1" ]]; then
     environment="$(fnm env --use-on-cd --shell bash)" || return
@@ -151,11 +151,20 @@ install_java() (
       installer_dir="$(mktemp -d "${TMPDIR:-/tmp}/macos-dev-setup-sdkman.XXXXXX")" || return
       trap 'rm -rf "$installer_dir"' EXIT
       curl -fsSL "https://get.sdkman.io?ci=true&rcupdate=false" -o "$installer_dir/install.sh" || return
-      bash "$installer_dir/install.sh" || return
+      local installer_bash=bash brew_bash_prefix
+      if ! bash -c '(( BASH_VERSINFO[0] >= 4 ))'; then
+        if ! brew_bash_prefix="$(brew --prefix bash 2>/dev/null)" ||
+          [[ ! -x "$brew_bash_prefix/bin/bash" ]]; then
+          echo "SDKMAN 安装器需要 Bash 4 或更高版本。请先运行 brew install bash。" >&2
+          return 1
+        fi
+        installer_bash="$brew_bash_prefix/bin/bash"
+      fi
+      "$installer_bash" "$installer_dir/install.sh" || return
     fi
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
-    echo "[dry-run] 加载 SDKMAN，安装并选择 Java $JAVA_VERSION，安装 Maven 并验证版本"
+    echo "[dry-run] 加载 SDKMAN，安装并选择 Java ${JAVA_VERSION}，安装 Maven 并验证版本"
     return 0
   fi
   # shellcheck disable=SC1091

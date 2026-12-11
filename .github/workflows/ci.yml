@@ -23,13 +23,17 @@ jobs:
           TEST_BASH="$(brew --prefix bash)/bin/bash" python3 tests/test_regressions.py
 
       - name: 验证预演与恢复路径
+        env:
+          LC_ALL: en_US.UTF-8
         run: |
-          ./scripts/quickstart.sh --dry-run
+          /bin/bash ./scripts/quickstart.sh --dry-run
+          ./scripts/quickstart.sh --profile full --dry-run
           ./scripts/bootstrap.sh --profile work-example --dry-run
           ./scripts/bootstrap.sh --profile personal-example --dry-run
           ./scripts/apply-macos-defaults.sh --dry-run
           ./scripts/sync-back.sh --dry-run
           ./scripts/backup-configs.sh --safe --dry-run
+          /bin/bash ./scripts/backup-configs.sh --all --dry-run
           ./scripts/drill-clean-home.sh
           ./scripts/drill-idempotency.sh
 

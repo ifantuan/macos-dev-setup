@@ -43,7 +43,7 @@ make quickstart
 脚本会写入 Finder、Dock、键盘、截图和 `.DS_Store` 相关设置。正式执行前会导出相关 defaults 域到：
 
 ```text
-~/.macos-dev-setup-backup/<时间戳>/macos-defaults/
+~/.macos-dev-setup-backup/<时间戳>.<随机后缀>/macos-defaults/
 ```
 
 ### Finder 或 Dock 设置没有立即生效

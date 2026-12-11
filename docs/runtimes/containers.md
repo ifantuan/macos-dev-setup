@@ -7,7 +7,7 @@
 验证：
 
 ```bash
-orb --version
+orb version
 docker version
 docker compose version
 docker run --rm hello-world

@@ -18,8 +18,10 @@ Codex 是终端与桌面端结合的编码代理，适合代码修改、代码�
 
 ```ruby
 cask "codex"
-cask "codex-app"
+cask "chatgpt"
 ```
+
+`codex` 提供 CLI，桌面端在 ChatGPT 应用中使用 Codex。`chatgpt` 仅包含在完整清单。
 
 验证：
 
@@ -221,8 +223,14 @@ codex doctor
 codex update
 ```
 
-如果是 Homebrew 安装，也可以：
+通过 Homebrew 安装 CLI 时，可以用以下命令更新：
 
 ```bash
-brew upgrade --cask codex codex-app
+brew upgrade --cask codex
+```
+
+如果还通过 Homebrew 安装了 ChatGPT 桌面应用，可以单独更新：
+
+```bash
+brew upgrade --cask chatgpt
 ```

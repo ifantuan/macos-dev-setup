@@ -5,6 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUTPUT_DIR="${OUTPUT_DIR:-$REPO_ROOT/docs/setup/recovery-drills}"
 PROFILE="${PROFILE:-core}"
 RUN_QUICKSTART="${RUN_QUICKSTART:-0}"
+CHECK_DEFAULTS=0
 REPORT=""
 failures=0
 
@@ -16,6 +17,7 @@ usage() {
   --profile <name>       执行并记录目标 profile：core 或 full，默认 core
   --output-dir <path>    覆盖报告目录，默认 docs/setup/recovery-drills
   --run-quickstart       真实执行指定 profile 的 quickstart；默认仅预演安装
+  --check-defaults       把可选的系统偏好纳入严格验收
   -h, --help             显示帮助
 
 环境变量：
@@ -47,6 +49,10 @@ while [[ $# -gt 0 ]]; do
       RUN_QUICKSTART=1
       shift
       ;;
+    --check-defaults)
+      CHECK_DEFAULTS=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -61,7 +67,7 @@ done
 
 case "$PROFILE" in
   core|full) ;;
-  *) echo "未知 profile：$PROFILE。可选值：core, full" >&2; exit 1 ;;
+  *) echo "未知 profile：${PROFILE}。可选值：core, full" >&2; exit 1 ;;
 esac
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -148,7 +154,16 @@ fi
 append_command "clean HOME 演练" make -C "$REPO_ROOT" drill-clean
 append_command "幂等演练" make -C "$REPO_ROOT" drill-idempotency
 append_command "仓库自检" "$REPO_ROOT/scripts/doctor.sh"
-append_command "$PROFILE 环境严格验收" "$REPO_ROOT/scripts/audit-environment.sh" --profile "$PROFILE" --no-diff --strict
+audit_command=("$REPO_ROOT/scripts/audit-environment.sh" --profile "$PROFILE" --no-diff --strict)
+if [[ "$CHECK_DEFAULTS" == "0" ]]; then
+  audit_command+=(--skip-defaults)
+fi
+if [[ "$RUN_QUICKSTART" == "1" ]]; then
+  # 快速启动写入 Shell 配置后，用新登录环境检查用户实际会调用的运行时。
+  # shellcheck disable=SC2016
+  audit_command=(zsh -lic 'cd -- "$HOME" && exec "$@"' zsh "${audit_command[@]}")
+fi
+append_command "$PROFILE 环境严格验收" "${audit_command[@]}"
 
 append "## 人工记录"
 append

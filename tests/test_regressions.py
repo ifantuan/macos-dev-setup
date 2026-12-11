@@ -3,6 +3,7 @@
 import os
 import json
 from pathlib import Path
+import plistlib
 import pty
 import re
 import shlex
@@ -59,6 +60,7 @@ class RegressionTests(unittest.TestCase):
             "HOME": str(self.user),
             "PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin",
             "SHELL": "/bin/zsh",
+            "LC_ALL": "en_US.UTF-8",
             "TMPDIR": str(self.base),
             "MACOS_DEV_SETUP_LOGGING_ACTIVE": "1",
             "TEST_TRACE": str(self.trace),
@@ -181,6 +183,27 @@ class RegressionTests(unittest.TestCase):
         core = (self.repo / "Brewfile.core").read_text()
         entries = lambda text: set(re.findall(r'^(brew|cask) "([^"]+)"', text, re.M))
         self.assertLessEqual(entries(core), entries(full))
+        casks = {name for kind, name in entries(full) if kind == "cask"}
+        self.assertTrue({"chatgpt", "codex", "grok-build-app"} <= casks)
+        self.assertTrue({"qq", "codex-app", "cursor"}.isdisjoint(casks))
+
+    def test_package_metadata_detects_retired_and_renamed_packages(self):
+        if not RUBY:
+            self.skipTest("Ruby 未安装")
+        brewfile = self.repo / "Brewfile"
+        brewfile.write_text('brew "active-tool"\ncask "disabled-app"\ncask "deprecated-app"\n'
+                            'cask "old-app"\ncask "removed-app"\n')
+        checker = self.repo / "scripts/lib/check-brewfile-packages.rb"
+        fixtures = ROOT / "tests/fixtures/homebrew"
+        result = subprocess.run([RUBY, "-I", str(fixtures), str(checker), str(brewfile)],
+                                env=self.env,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("disabled-app：已禁用", result.stderr)
+        self.assertIn("deprecated-app：已弃用", result.stderr)
+        self.assertIn("old-app：软件包已改名为 renamed-app", result.stderr)
+        self.assertIn("removed-app：官方源中无此软件包", result.stderr)
+        self.assertNotIn("active-tool", result.stderr)
 
     def brew_export_stub(self, fail=False):
         self.stub("brew", '''
@@ -590,6 +613,21 @@ echo "fnm $*" >> "$TEST_TRACE"
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(list(self.base.glob("macos-dev-setup-sdkman.*")), [])
 
+    def test_sdkman_installer_uses_homebrew_bash_when_path_bash_is_old(self):
+        (self.bin / "bash").unlink()
+        self.stub("bash", 'exit 1')
+        self.stub("curl", 'printf "exit 17\\n" > "$4"')
+        self.stub("brew", '[[ "$*" == "--prefix bash" ]] && printf "%s\\n" "$TEST_BASH_PREFIX"')
+        brew_bash = self.base / "Homebrew Bash" / "bin" / "bash"
+        brew_bash.parent.mkdir(parents=True)
+        brew_bash.write_text('#!/bin/bash\nprintf "Homebrew Bash\\n" >> "$TEST_TRACE"\nexec /bin/bash "$@"\n')
+        brew_bash.chmod(0o755)
+        result = self.run_script("install-runtimes.sh", "--no-node", "--no-python",
+                                 env={"TEST_BASH_PREFIX": str(brew_bash.parent.parent)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("退出码：17", result.stdout)
+        self.assertEqual(self.trace.read_text(), "Homebrew Bash\n")
+
     def test_cleanup_error_remains_failure(self):
         """A10：Homebrew 返回 1 不能被包装成成功。"""
         self.stub("brew", 'echo "模拟解析失败" >&2\nexit 1')
@@ -613,12 +651,21 @@ echo "fnm $*" >> "$TEST_TRACE"
         self.stub("make", 'exit 0')
         self.stub("brew", 'echo "Homebrew 7.0.11"')
         self.stub("xcode-select", 'exit 0')
-        self.assert_ok(self.run_script("record-recovery-drill.sh", "--profile", "full",
-                                       "--run-quickstart", "--output-dir", str(self.base / "报告")))
-        trace = self.trace.read_text()
-        self.assertIn("quickstart.sh --profile full --dry-run", trace)
-        self.assertIn("quickstart.sh --profile full\n", trace)
-        self.assertRegex(trace, r'audit-environment.sh .*--profile full.*--strict')
+        self.stub("zsh", 'echo "login $1" >> "$TEST_TRACE"; shift 3; exec "$@"')
+        for check_defaults in (False, True):
+            with self.subTest(check_defaults=check_defaults):
+                self.trace.write_text("")
+                flags = ["--check-defaults"] if check_defaults else []
+                self.assert_ok(self.run_script("record-recovery-drill.sh", "--profile", "full",
+                                               "--run-quickstart", "--output-dir",
+                                               str(self.base / "报告"), *flags))
+                trace = self.trace.read_text()
+                self.assertIn("quickstart.sh --profile full --dry-run", trace)
+                self.assertIn("quickstart.sh --profile full\n", trace)
+                self.assertIn("login -lic", trace)
+                audit = next(line for line in trace.splitlines() if line.startswith("audit-"))
+                self.assertIn("--profile full --no-diff --strict", audit)
+                self.assertEqual("--skip-defaults" in audit, not check_defaults)
 
     def test_invalid_report_profile_writes_nothing(self):
         """A12：无效 profile 在生成报告之前被拒绝。"""
@@ -642,15 +689,159 @@ echo "fnm $*" >> "$TEST_TRACE"
         self.stub("brew", 'touch "$TEST_EFFECT"; exit 5')
         before = {str(p.relative_to(self.repo)): p.read_bytes()
                   for p in self.repo.rglob("*") if p.is_file()}
-        for script, args in (("quickstart.sh", ()), ("backup-configs.sh", ("--safe",)),
+        self.stub("defaults", 'touch "$TEST_EFFECT"; exit 6')
+        self.stub("killall", 'touch "$TEST_EFFECT"; exit 7')
+        for script, args in (("quickstart.sh", ()), ("quickstart.sh", ("--profile", "full")),
+                             ("backup-configs.sh", ("--all",)),
+                             ("apply-macos-defaults.sh", ("--restart-apps",)),
                              ("sync-back.sh", ("--include-brew",))):
-            self.assert_ok(self.run_script(script, "--dry-run", *args,
-                                           env={"MACOS_DEV_SETUP_LOGGING_ACTIVE": "0"}))
+            with self.subTest(script=script, flags=args):
+                result = self.run_script(script, "--dry-run", *args,
+                                         env={"MACOS_DEV_SETUP_LOGGING_ACTIVE": "0"})
+                self.assert_ok(result)
+                if script == "quickstart.sh":
+                    self.assertIn("Node.js lts-latest", result.stdout)
+                    self.assertIn("Java 8.0.492-zulu", result.stdout)
+                if script == "backup-configs.sh":
+                    self.assertIn("跳过敏感项 git", result.stdout)
         self.assertFalse(self.effect.exists())
         self.assertEqual(list(self.user.iterdir()), [])
         after = {str(p.relative_to(self.repo)): p.read_bytes()
                  for p in self.repo.rglob("*") if p.is_file()}
         self.assertEqual(before, after)
+
+    def stub_defaults_export(self):
+        plist = self.base / "empty.plist"
+        plist.write_bytes(plistlib.dumps({}))
+        wrong_root = self.base / "array.plist"
+        wrong_root.write_bytes(plistlib.dumps([]))
+        self.stub("defaults", """
+printf '%s %s\\n' "$1" "$2" >> "$TEST_TRACE"
+case "$1" in
+  export)
+    if [[ "$2" == "com.apple.finder" ]]; then
+      case "${TEST_EXPORT_FAILURE:-}" in
+        error) echo "模拟读取失败" >&2; exit 69 ;;
+        invalid) echo "not a plist"; exit 0 ;;
+        array) cat "$TEST_ARRAY"; exit 0 ;;
+      esac
+    fi
+    if [[ "$2" == "com.apple.desktopservices" && "${TEST_EXPORT_FAILURE:-}" == "missing" ]]; then
+      rm -- "$BACKUP_DIR/macos-defaults/NSGlobalDomain.plist"
+    fi
+    cat "$TEST_EMPTY"
+    ;;
+  write) ;;
+  *) exit 9 ;;
+esac
+""")
+        return {"TEST_EMPTY": str(plist), "TEST_ARRAY": str(wrong_root)}
+
+    def test_defaults_export_failure_prevents_all_writes(self):
+        backup = self.base / "偏好备份"
+        env = {**self.stub_defaults_export(), "BACKUP_DIR": str(backup)}
+        for failure in ("error", "invalid", "array", "missing"):
+            with self.subTest(failure=failure):
+                self.trace.write_text("")
+                result = self.run_script("apply-macos-defaults.sh",
+                                         env={**env, "TEST_EXPORT_FAILURE": failure})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("未写入系统设置", result.stdout)
+                self.assertNotIn("write ", self.trace.read_text())
+                self.assertFalse((backup / "macos-defaults").exists())
+        self.assert_ok(self.run_script("apply-macos-defaults.sh", env=env))
+
+    def test_defaults_snapshots_are_complete_private_and_never_overwritten(self):
+        env = self.stub_defaults_export()
+        self.stub("date", "echo 20261210-120000")
+        for _ in range(2):
+            self.trace.write_text("")
+            self.assert_ok(self.run_script("apply-macos-defaults.sh", env=env))
+            events = self.trace.read_text().splitlines()
+            self.assertEqual(len([event for event in events if event.startswith("export ")]), 5)
+            self.assertTrue(all(event.startswith("export ") for event in events[:5]))
+            self.assertTrue(any(event.startswith("write ") for event in events))
+        backups = list((self.user / ".macos-dev-setup-backup").glob("*/macos-defaults"))
+        self.assertEqual(len(backups), 2)
+        for backup in backups:
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(len(list(backup.glob("*.plist"))), 5)
+            for plist in backup.glob("*.plist"):
+                self.assertEqual(plistlib.loads(plist.read_bytes()), {})
+                self.assertEqual(plist.stat().st_mode & 0o777, 0o600)
+        self.trace.write_text("")
+        result = self.run_script("apply-macos-defaults.sh",
+                                 env={**env, "BACKUP_DIR": str(backups[0].parent)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("已有快照不会被覆盖", result.stdout)
+        self.assertFalse(self.trace.read_text())
+        self.assertEqual(len(list(backups[0].glob("*.plist"))), 5)
+
+    def stub_audit_commands(self):
+        for tool in ("brew", "git", "gh", "zsh", "tmux", "starship", "pnpm", "bun", "pyenv",
+                     "uv", "mvn", "docker", "codex", "claude"):
+            self.stub(tool, 'echo "available"')
+        self.stub("orb", '[[ "$1" == version ]] || exit 8; echo "Version: 2.2.5"')
+        self.stub("defaults", 'echo "$2 $3" >> "$TEST_TRACE"; echo 42')
+        self.stub("fnm", """
+if [[ "$1" == exec ]]; then
+  [[ "$2" == --using && "$3" == "$TEST_FNM_VERSION" ]] || exit 8
+  shift 3
+  PATH="$TEST_FNM_BIN:$PATH" exec "$@"
+else
+  echo "fnm 1.39.0"
+fi
+""")
+        managed_bin = self.base / "fnm version" / "bin"
+        managed_bin.mkdir(parents=True)
+        self.stub("node", 'echo "v24.22.3"')
+        (self.bin / "node").rename(managed_bin / "node")
+        (self.bin / "node").symlink_to(managed_bin / "node")
+        self.stub("python3", 'echo "Python 3.12.16"')
+        self.stub("java", """echo 'openjdk version "1.8.0_492"' >&2""")
+        ghostty = self.user / "Applications/Ghostty.app/Contents/MacOS/ghostty"
+        ghostty.parent.mkdir(parents=True)
+        ghostty.write_text('#!/bin/bash\n[[ "$1" == +version ]] || exit 9\necho "Ghostty 1.4.0"\n')
+        ghostty.chmod(0o755)
+        self.assert_ok(self.run_script("bootstrap.sh", "--skip-brew"))
+        return {"TEST_FNM_BIN": str(managed_bin), "TEST_FNM_VERSION": "lts-latest"}
+
+    def test_strict_audit_checks_runtimes_and_ghostty_app(self):
+        env = self.stub_audit_commands()
+        args = ("--profile", "core", "--no-diff", "--strict", "--skip-defaults")
+        result = self.run_script("audit-environment.sh", *args, env=env)
+        self.assert_ok(result)
+        self.assertRegex(result.stdout, r"ghostty\s+ok\s+Ghostty 1\.4\.0")
+        self.assertFalse(self.trace.exists())
+
+        self.stub("claude", 'touch "$TEST_EFFECT"; exit 9')
+        result = self.run_script("audit-environment.sh", *args, "--skip-claude-version", env=env)
+        self.assert_ok(result)
+        self.assertRegex(result.stdout, r"claude\s+skipped")
+        self.assertFalse(self.effect.exists())
+
+        # 即使另一个 Node 的版本文字相同，也要拒绝非 fnm 的可执行文件。
+        (self.bin / "node").unlink()
+        self.stub("node", 'echo "v24.22.3"')
+        self.stub("python3", 'echo "Python 3.9.6"')
+        self.stub("java", """echo 'openjdk version "11.0.0"' >&2""")
+        result = self.run_script("audit-environment.sh", *args, env=env)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for tool in ("node", "python3", "java"):
+            self.assertRegex(result.stdout, rf"{tool}\s+version-mismatch")
+
+    def test_audit_respects_version_overrides_and_strict_defaults(self):
+        env = self.stub_audit_commands()
+        self.stub("python3", 'echo "Python 3.11.14"')
+        self.stub("java", """echo 'openjdk version "21.0.9" 2026-10-20' >&2""")
+        env.update({"JAVA_VERSION": "21.0.9+2-tem", "PYTHON_VERSION": "3.11.14",
+                    "NODE_VERSION": "24", "TEST_FNM_VERSION": "24"})
+        args = ("--profile", "core", "--no-diff", "--strict")
+        self.assert_ok(self.run_script("audit-environment.sh", *args, "--skip-defaults", env=env))
+        result = self.run_script("audit-environment.sh", *args, env=env)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertRegex(result.stdout, r"diff\s+com\.apple\.dock\s+tilesize")
+        self.assertNotIn("version-mismatch", result.stdout)
 
     def test_local_mirror_available_on_first_source(self):
         """A13：新 Shell 首次加载即可使用本地镜像变量。"""

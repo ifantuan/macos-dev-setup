@@ -67,14 +67,27 @@ Homebrew 7 的实际 Bundle 清理会重置全局显式信任。`--cleanup-previ
 `scripts/apply-macos-defaults.sh` 会在写入系统默认设置前导出相关 defaults 域：
 
 ```text
-~/.macos-dev-setup-backup/<时间戳>/macos-defaults/
+~/.macos-dev-setup-backup/<时间戳>.<随机后缀>/macos-defaults/
 ```
+
+所有域的快照通过校验后才写入偏好。空域保存为空字典，导出失败或快照损坏会终止执行，已有快照不能覆盖。
 
 正式执行前建议先预演：
 
 ```bash
 ./scripts/apply-macos-defaults.sh --dry-run
 ```
+
+如需回滚，选择脚本输出的备份目录，并先保存受影响域中后来改动的偏好。导入会用快照替换整个域。下面以恢复 Dock 为例：
+
+```bash
+printf '%s\n' '粘贴脚本输出的备份目录绝对路径，然后按回车：'
+IFS= read -r backup_dir
+snapshot="$backup_dir/macos-defaults/com.apple.dock.plist"
+plutil -lint "$snapshot" && defaults import com.apple.dock "$snapshot"
+```
+
+其他域使用同名的 plist。恢复后重启相应应用或重新登录，使偏好生效。
 
 该脚本只写入当前用户的 Finder、Dock、键盘、截图和桌面服务偏好，不处理 Apple ID、FileVault、隐私授权、密码、证书或 token。
 

@@ -2,9 +2,15 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=configs/runtimes/versions.sh
+source "$REPO_ROOT/configs/runtimes/versions.sh"
+# shellcheck source=scripts/lib/ghostty.sh
+source "$REPO_ROOT/scripts/lib/ghostty.sh"
 PROFILE="${PROFILE:-all}"
 SHOW_DIFF="${SHOW_DIFF:-1}"
 STRICT="${STRICT:-0}"
+CHECK_DEFAULTS=1
+CHECK_CLAUDE_VERSION=1
 
 differences=0
 
@@ -15,7 +21,9 @@ usage() {
 选项：
   --profile <name>  检查 Brewfile 范围：core、full、work-example、personal-example 或 all，默认 all
   --no-diff         只输出文件是否一致，不输出统一 diff
-  --strict          发现差异、缺失命令或缺失依赖时返回非零退出码
+  --strict          发现差异、缺失命令或运行时版本不符时返回非零退出码
+  --skip-defaults   跳过可选的 macOS 系统偏好检查
+  --skip-claude-version  只检查 Claude Code 命令是否存在，不执行它
   -h, --help        显示帮助
 
 环境变量：
@@ -43,6 +51,14 @@ while [[ $# -gt 0 ]]; do
       STRICT=1
       shift
       ;;
+    --skip-defaults)
+      CHECK_DEFAULTS=0
+      shift
+      ;;
+    --skip-claude-version)
+      CHECK_CLAUDE_VERSION=0
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -58,7 +74,7 @@ done
 case "$PROFILE" in
   core|full|work-example|personal-example|all) ;;
   *)
-    echo "未知 profile：$PROFILE。可选值：core, full, work-example, personal-example, all" >&2
+    echo "未知 profile：${PROFILE}。可选值：core, full, work-example, personal-example, all" >&2
     exit 1
     ;;
 esac
@@ -75,27 +91,58 @@ command_version() {
   local command_name="$1"
 
   case "$command_name" in
-    brew) brew --version | head -n 1 ;;
-    git) git --version ;;
-    gh) gh --version | head -n 1 ;;
-    zsh) zsh --version ;;
     tmux) tmux -V ;;
-    starship) starship --version | head -n 1 ;;
-    fnm) fnm --version ;;
-    pyenv) pyenv --version ;;
-    uv) uv --version ;;
-    pnpm) pnpm --version ;;
-    bun) bun --version ;;
-    node) node -v ;;
-    python3) python3 --version ;;
-    java) java -version 2>&1 | head -n 1 ;;
-    mvn) mvn -v | head -n 1 ;;
-    docker) docker --version ;;
-    orb) orb --version 2>&1 | head -n 1 ;;
-    ghostty) ghostty +version | head -n 1 ;;
-    codex) codex --version 2>/dev/null | head -n 1 || codex -V 2>/dev/null | head -n 1 ;;
-    claude) claude --version 2>/dev/null | head -n 1 || claude -v 2>/dev/null | head -n 1 ;;
-    *) "$command_name" --version 2>/dev/null | head -n 1 ;;
+    java) java -version 2>&1 ;;
+    mvn) mvn -v ;;
+    orb) orb version ;;
+    ghostty) "$2" +version ;;
+    codex|claude) "$command_name" --version 2>/dev/null || "$command_name" -v 2>/dev/null ;;
+    *) "$command_name" --version 2>&1 ;;
+  esac
+}
+
+# 返回诊断信息。Node 要求当前命令是 fnm 为目标版本选择的可执行文件。
+runtime_difference() {
+  local command_name="$1" path="$2" version="$3"
+  local expected actual managed_node
+  local java_version_pattern='version "([^"]+)"'
+
+  case "$command_name" in
+    node)
+      # 只读取 fnm 已安装的版本，拒绝退回 PATH 中的 Node。
+      if managed_node="$(fnm exec --using "$NODE_VERSION" /bin/sh -c '
+        candidate="${PATH%%:*}/node"
+        test -x "$candidate" && printf "%s\n" "$candidate"
+      ' 2>/dev/null)" && [[ "$path" -ef "$managed_node" ]]; then
+        return 0
+      fi
+      printf '期望 fnm %s，当前路径 %s\n' "$NODE_VERSION" "$path"
+      ;;
+    python3)
+      actual="${version#Python }"
+      expected="$PYTHON_VERSION"
+      if [[ "$actual" == "$expected" || ( "$expected" != *.*.* && "$actual" == "$expected".* ) ]]; then
+        return 0
+      fi
+      printf '期望 Python %s\n' "$expected"
+      ;;
+    java)
+      expected="${JAVA_VERSION%-*}"
+      expected="${expected%%+*}"
+      if [[ "$version" =~ $java_version_pattern ]]; then
+        actual="${BASH_REMATCH[1]}"
+        actual="${actual%%+*}"
+        if [[ "$actual" == 1.* ]]; then
+          actual="${actual#1.}"
+          actual="${actual/_/.}"
+        fi
+        if [[ "$actual" == "$expected" ]]; then
+          return 0
+        fi
+      fi
+      printf '期望 Java %s\n' "$expected"
+      ;;
+    *) return 0 ;;
   esac
 }
 
@@ -128,30 +175,30 @@ audit_commands() {
   printf '%-12s %-8s %s\n' "命令" "状态" "版本"
   printf '%-12s %-8s %s\n' "----" "----" "----"
 
-  local command_name
+  local command_name path version difference
   for command_name in "${commands[@]}"; do
-    if command -v "$command_name" >/dev/null 2>&1; then
-      local version
-      local version_status
-      set +e
-      version="$(command_version "$command_name")"
-      version_status=$?
-      set -e
-      if [[ "$version_status" -eq 0 ]]; then
-        if [[ -n "$version" ]]; then
-          printf '%-12s %-8s %s\n' "$command_name" "ok" "$version"
-        else
-          printf '%-12s %-8s %s\n' "$command_name" "ok" "已安装，版本未知"
-        fi
-      else
-        if [[ -z "$version" ]]; then
-          version="版本探测失败"
-        fi
-        printf '%-12s %-8s %s\n' "$command_name" "version-error" "$version"
+    if [[ "$command_name" == "ghostty" ]]; then
+      path="$(find_ghostty)" || path=""
+    else
+      path="$(command -v "$command_name")" || path=""
+    fi
+    if [[ -z "$path" ]]; then
+      printf '%-12s %-8s %s\n' "$command_name" "missing" "-"
+      mark_difference
+    elif [[ "$command_name" == "claude" && "$CHECK_CLAUDE_VERSION" == "0" ]]; then
+      printf '%-12s %-8s %s\n' "$command_name" "skipped" "已安装，跳过版本探测"
+    elif version="$(command_version "$command_name" "$path")"; then
+      difference="$(runtime_difference "$command_name" "$path" "$version")"
+      version="${version%%$'\n'*}"
+      if [[ -n "$difference" ]]; then
+        printf '%-12s %-8s %s (%s)\n' "$command_name" "version-mismatch" "$version" "$difference"
         mark_difference
+      else
+        printf '%-12s %-8s %s\n' "$command_name" "ok" "${version:-已安装，版本未知}"
       fi
     else
-      printf '%-12s %-8s %s\n' "$command_name" "missing" "-"
+      version="${version%%$'\n'*}"
+      printf '%-12s %-8s %s\n' "$command_name" "version-error" "${version:-版本探测失败}"
       mark_difference
     fi
   done
@@ -306,7 +353,8 @@ audit_macos_defaults() {
   section "macOS defaults 差异"
 
   if ! command -v defaults >/dev/null 2>&1; then
-    echo "当前系统没有 defaults 命令，跳过。"
+    echo "当前系统没有 defaults 命令，无法验收系统偏好。"
+    mark_difference
     return
   fi
 
@@ -343,7 +391,9 @@ main() {
   audit_commands
   audit_brewfile
   audit_configs
-  audit_macos_defaults
+  if [[ "$CHECK_DEFAULTS" == "1" ]]; then
+    audit_macos_defaults
+  fi
 
   section "汇总"
   if [[ "$differences" -eq 0 ]]; then

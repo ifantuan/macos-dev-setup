@@ -156,7 +156,7 @@ find . -path './.git' -prune -o -print
 | [docs/ai/codex.md](docs/ai/codex.md) | Codex CLI / App 使用、审查、MCP、排障 |
 | [docs/ai/claude-code.md](docs/ai/claude-code.md) | Claude Code 使用、权限、MCP、排障 |
 | [docs/runtimes/containers.md](docs/runtimes/containers.md) | OrbStack、Docker Compose、Postgres、Redis |
-| [docs/apps/ide.md](docs/apps/ide.md) | JetBrains、VS Code、Cursor、Zed |
+| [docs/apps/ide.md](docs/apps/ide.md) | JetBrains、VS Code、Grok Build、Zed |
 | [docs/apps/app-store.md](docs/apps/app-store.md) | App Store 应用与 mas 策略 |
 | [docs/terminal/ghostty.md](docs/terminal/ghostty.md) | Ghostty 配置与操作 |
 | [docs/setup/maintenance.md](docs/setup/maintenance.md) | 更新、快照、迁移、验收 |

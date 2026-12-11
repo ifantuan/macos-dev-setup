@@ -87,7 +87,7 @@
 ./scripts/apply-macos-defaults.sh --restart-apps
 ```
 
-脚本会在写入前导出相关 defaults 域到 `~/.macos-dev-setup-backup/<时间戳>/macos-defaults/`。当前覆盖范围包括 Finder、Dock、键盘重复速度、自动替换、截图格式和网络盘 `.DS_Store` 行为。
+脚本会在写入前导出并校验相关 defaults 域，备份保存在 `~/.macos-dev-setup-backup/<时间戳>.<随机后缀>/macos-defaults/`。当前覆盖范围包括 Finder、Dock、键盘重复速度、自动替换、截图格式和网络盘 `.DS_Store` 行为。
 
 如果只想手动应用最小集合，可在系统自带 Terminal 执行：
 
@@ -660,7 +660,7 @@ cargo --version
 首次启动 OrbStack 后验证：
 
 ```bash
-orb --version
+orb version
 docker version
 docker compose version
 docker run --rm hello-world
@@ -752,7 +752,7 @@ open -a "JetBrains Toolbox"
 OrbStack 验证：
 
 ```bash
-orb --version
+orb version
 docker version
 docker run --rm hello-world
 ```

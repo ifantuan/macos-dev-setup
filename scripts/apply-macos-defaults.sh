@@ -4,7 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRY_RUN="${DRY_RUN:-0}"
 RESTART_APPS="${RESTART_APPS:-0}"
-BACKUP_DIR="${BACKUP_DIR:-$HOME/.macos-dev-setup-backup/$(date +%Y%m%d-%H%M%S)}"
+BACKUP_ROOT="$HOME/.macos-dev-setup-backup"
+BACKUP_DIR="${BACKUP_DIR:-}"
 
 usage() {
   cat <<'EOF'
@@ -18,7 +19,7 @@ usage() {
 环境变量：
   DRY_RUN=1
   RESTART_APPS=1
-  BACKUP_DIR      覆盖备份目录，默认 ~/.macos-dev-setup-backup/<时间戳>
+  BACKUP_DIR      指定本次备份目录，默认 ~/.macos-dev-setup-backup/<时间戳>.<随机后缀>
 EOF
 }
 
@@ -60,20 +61,18 @@ run() {
 
 backup_domain() {
   local domain="$1"
-  local name="$2"
-  local backup_file="$BACKUP_DIR/macos-defaults/$name.plist"
+  local backup_file="$2"
 
   echo "==> 备份 defaults 域：$domain"
-  run mkdir -p "$(dirname "$backup_file")"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    printf '[dry-run] defaults export %s - > %s，并校验 plist\n' "$domain" "$backup_file"
+    return
+  fi
 
-  if defaults export "$domain" - >/dev/null 2>&1; then
-    if [[ "$DRY_RUN" == "1" ]]; then
-      echo "[dry-run] defaults export $domain $backup_file"
-    else
-      defaults export "$domain" "$backup_file"
-    fi
-  else
-    echo "    skipped: 当前用户没有 $domain 的可导出设置"
+  # macOS 会把尚未设置的域导出为空字典。真实导出错误不能当作域不存在。
+  if ! defaults export "$domain" - > "$backup_file"; then
+    echo "备份 $domain 失败，未写入系统设置。" >&2
+    return 1
   fi
 }
 
@@ -105,13 +104,57 @@ write_default() {
 }
 
 echo "==> 应用可审计的 macOS 默认设置"
+if [[ "$DRY_RUN" == "1" ]]; then
+  BACKUP_DIR="${BACKUP_DIR:-$BACKUP_ROOT/<独立批次>}"
+else
+  umask 077
+  if [[ -z "$BACKUP_DIR" ]]; then
+    mkdir -p "$BACKUP_ROOT"
+    BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S).XXXXXX")"
+  else
+    mkdir -p "$BACKUP_DIR"
+  fi
+fi
+snapshot="$BACKUP_DIR/macos-defaults"
+if [[ "$DRY_RUN" == "1" ]]; then
+  run mkdir -p "$snapshot"
+else
+  if ! mkdir "$snapshot"; then
+    echo "无法创建独立备份目录：${snapshot}。已有快照不会被覆盖。" >&2
+    exit 1
+  fi
+  trap 'rm -rf -- "$snapshot"' EXIT
+fi
 echo "==> 备份目录：$BACKUP_DIR"
 
-backup_domain "NSGlobalDomain" "NSGlobalDomain"
-backup_domain "com.apple.finder" "com.apple.finder"
-backup_domain "com.apple.dock" "com.apple.dock"
-backup_domain "com.apple.screencapture" "com.apple.screencapture"
-backup_domain "com.apple.desktopservices" "com.apple.desktopservices"
+domains=(NSGlobalDomain com.apple.finder com.apple.dock com.apple.screencapture com.apple.desktopservices)
+backup_files=()
+for domain in "${domains[@]}"; do
+  backup_file="$snapshot/$domain.plist"
+  backup_domain "$domain" "$backup_file"
+  backup_files+=("$backup_file")
+done
+if [[ "$DRY_RUN" != "1" ]]; then
+  if ! python3 - "${backup_files[@]}" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+for name in sys.argv[1:]:
+    path = Path(name)
+    try:
+        with path.open("rb") as source:
+            if not isinstance(plistlib.load(source), dict):
+                raise ValueError("根节点应为字典")
+    except (OSError, ValueError, plistlib.InvalidFileException) as error:
+        raise SystemExit(f"{path.name} 的备份无效：{error}")
+PY
+  then
+    echo "系统偏好备份未通过校验，未写入系统设置。" >&2
+    exit 1
+  fi
+fi
+trap - EXIT
 
 echo "==> 全局行为"
 write_default "NSGlobalDomain" "AppleShowAllExtensions" "bool" "true"

@@ -181,7 +181,7 @@ brew bundle --file Brewfile --verbose --no-upgrade
 
 以下内容不计入半小时路径：
 
-- JetBrains Toolbox、Cursor、Zed、Warp 等完整编辑器组合。
+- JetBrains Toolbox、Grok Build、Zed、Warp 等桌面开发工具。
 - LM Studio、本地大模型和模型下载。
 - 微信、飞书、钉钉、腾讯会议等办公应用登录。
 - Android Studio、Xcode、移动端模拟器。

@@ -58,7 +58,7 @@ done
 
 case "$PROFILE" in
   core|full) ;;
-  *) echo "未知 profile：$PROFILE。可选值：core, full" >&2; exit 1 ;;
+  *) echo "未知 profile：${PROFILE}。可选值：core, full" >&2; exit 1 ;;
 esac
 
 # shellcheck source=scripts/lib/logging.sh

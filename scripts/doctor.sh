@@ -2,6 +2,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/ghostty.sh
+source "$REPO_ROOT/scripts/lib/ghostty.sh"
 CHECK_BREW_INSTALLED="${CHECK_BREW_INSTALLED:-0}"
 CHECK_BREW_READABLE="${CHECK_BREW_READABLE:-1}"
 REQUIRE_SHELLCHECK="${REQUIRE_SHELLCHECK:-0}"
@@ -11,7 +13,6 @@ BREWFILES=("$REPO_ROOT/Brewfile.core" "$REPO_ROOT/Brewfile")
 EXAMPLE_BREWFILES=("$REPO_ROOT/Brewfile.work.example" "$REPO_ROOT/Brewfile.personal.example")
 
 failures=0
-GHOSTTY_CMD=""
 
 check() {
   local name="$1"
@@ -61,6 +62,7 @@ check "install-runtimes.sh 语法" bash -n "$REPO_ROOT/scripts/install-runtimes.
 check "sync-back.sh 语法" bash -n "$REPO_ROOT/scripts/sync-back.sh"
 check "logging.sh 语法" bash -n "$REPO_ROOT/scripts/lib/logging.sh"
 check "files.sh 语法" bash -n "$REPO_ROOT/scripts/lib/files.sh"
+check "ghostty.sh 语法" bash -n "$REPO_ROOT/scripts/lib/ghostty.sh"
 # 检测脚本由 brew ruby 运行，优先用同一解释器检查语法，避免系统 Ruby 版本差异导致误报。
 if command -v brew >/dev/null 2>&1; then
   check "第三方包来源检测 Ruby 语法" env HOMEBREW_NO_AUTO_UPDATE=1 brew ruby -- -c "$REPO_ROOT/scripts/lib/find-shadowed-packages.rb"
@@ -133,13 +135,7 @@ else
   printf '==> 密钥扫描\n    skipped: gitleaks 未安装\n'
 fi
 
-if command -v ghostty >/dev/null 2>&1; then
-  GHOSTTY_CMD="ghostty"
-elif [[ -x "/Applications/Ghostty.app/Contents/MacOS/ghostty" ]]; then
-  GHOSTTY_CMD="/Applications/Ghostty.app/Contents/MacOS/ghostty"
-fi
-
-if [[ -n "$GHOSTTY_CMD" ]]; then
+if GHOSTTY_CMD="$(find_ghostty)"; then
   if [[ "$REQUIRE_GHOSTTY_VALIDATE" == "1" ]]; then
     if validate_ghostty_config; then
       printf '==> Ghostty 配置\n    ok\n'
@@ -314,6 +310,7 @@ elif command -v brew >/dev/null 2>&1; then
   for brewfile in "${EXAMPLE_BREWFILES[@]}"; do
     check "$(basename "$brewfile") 示例可读取" env HOMEBREW_NO_AUTO_UPDATE=1 brew bundle list --file "$brewfile" --all
   done
+  check "默认 Brewfile 软件包可用性" env HOMEBREW_NO_AUTO_UPDATE=1 brew ruby -- "$REPO_ROOT/scripts/lib/check-brewfile-packages.rb" "${BREWFILES[@]}"
   if [[ "$CHECK_BREW_INSTALLED" == "1" ]]; then
     check "Brewfile.core 依赖已安装" env HOMEBREW_NO_AUTO_UPDATE=1 brew bundle check --file "$REPO_ROOT/Brewfile.core" --no-upgrade
     check "Brewfile 依赖已安装" env HOMEBREW_NO_AUTO_UPDATE=1 brew bundle check --file "$REPO_ROOT/Brewfile" --no-upgrade

@@ -76,6 +76,7 @@ assert_matches "$REPO_ROOT/configs/starship/starship.toml" "$HOME/.config/starsh
 assert_matches "$REPO_ROOT/configs/tmux/tmux.conf" "$HOME/.tmux.conf"
 
 echo "==> 检查写入型脚本在空 HOME 下的预演"
+SKIP_BREW=1 "$REPO_ROOT/scripts/quickstart.sh" --dry-run
 "$REPO_ROOT/scripts/apply-macos-defaults.sh" --dry-run
 "$REPO_ROOT/scripts/sync-back.sh" --dry-run
 

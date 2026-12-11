@@ -53,7 +53,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [apps/ide.md](apps/ide.md) | JetBrains、VS Code、Cursor、Zed |
+| [apps/ide.md](apps/ide.md) | JetBrains、VS Code、Grok Build、Zed |
 | [apps/gui-apps.md](apps/gui-apps.md) | 普通 GUI 应用用途清单 |
 | [apps/app-store.md](apps/app-store.md) | App Store 应用与 mas 策略 |
 

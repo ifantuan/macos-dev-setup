@@ -7,7 +7,7 @@
 | JetBrains Toolbox | IntelliJ IDEA、PyCharm、WebStorm 等 IDE 管理 |
 | Visual Studio Code | 通用轻量编辑器 |
 | VSCodium | 无遥测 VS Code 变体 |
-| Cursor | AI 原生编辑器 |
+| Grok Build（原 Cursor） | AI 原生编辑器 |
 | Zed / ZedG | 高性能编辑器 |
 | HBuilderX | 小程序和特定前端生态 |
 | CotEditor | macOS 原生轻量文本编辑 |
@@ -62,9 +62,9 @@ while read -r extension; do
 done < configs/vscode/extensions.txt.example
 ```
 
-## Cursor / Zed
+## Grok Build / Zed
 
-Cursor 适合 AI 辅助编辑，Zed 适合轻量高性能编辑。
+Grok Build 适合 AI 辅助编辑，Homebrew 条目为 `grok-build-app`。Zed 适合轻量高性能编辑。
 
 注意：
 

@@ -90,7 +90,7 @@ case "$PROFILE" in
     BREWFILE="$REPO_ROOT/Brewfile"
     ;;
   *)
-    echo "未知 profile：$PROFILE。可选值：core, full" >&2
+    echo "未知 profile：${PROFILE}。可选值：core, full" >&2
     exit 1
     ;;
 esac
@@ -119,7 +119,7 @@ case "$ACTION" in
       echo "==> 预演完成，未删除任何依赖，也未修改信任记录。"
     else
       status=$?
-      echo "==> 预演返回 $status：可能存在待清理项，也可能发生错误。请检查上述输出；未执行删除。" >&2
+      echo "==> 预演返回 ${status}：可能存在待清理项，也可能发生错误。请检查上述输出；未执行删除。" >&2
       exit "$status"
     fi
     ;;

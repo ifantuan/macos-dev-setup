@@ -25,7 +25,7 @@
 
 bootstrap 将 `BACKUP_DIR` 视为备份根目录，每次执行生成独立批次。叶子配置为符号链接时，保留原链接与可读取的目标内容，再替换链接本身；父目录为链接时跳过该项并在结尾汇总，父路径失效或目标为目录时提前拒绝写入；替换普通文件时沿用其原权限。恢复说明见 [../docs/setup/audit-fixes-2026-10-27.md](../docs/setup/audit-fixes-2026-10-27.md)。
 
-`doctor.sh` 默认做仓库级低风险检查，不要求当前机器已经安装完整核心清单。如果要把缺失 Homebrew 依赖、字体和完整安装状态也视为失败，使用：
+`doctor.sh` 默认读取 Homebrew 元数据，检查默认清单里是否存在失效名称、禁用项或弃用项。它默认不检查当前机器安装了多少软件。如果要把缺失 Homebrew 依赖、字体和完整安装状态也视为失败，使用：
 
 ```bash
 CHECK_BREW_INSTALLED=1 ./scripts/doctor.sh
@@ -122,13 +122,13 @@ make record-drill
 ./scripts/record-recovery-drill.sh --run-quickstart
 ```
 
-选择完整路径时加 `--profile full`；该值会传递给预演、真实安装和最终审计。最终审计使用 `--strict`，缺失软件、命令或配置差异会让记录命令返回非零；“报告已生成”不等于“环境通过”。
+选择完整路径时加 `--profile full`，该值会传递给预演、真实安装和最终审计。真实安装后会在新的登录 zsh 中执行严格验收。系统偏好是可选步骤，报告默认跳过这部分。已经应用仓库偏好并希望验收时，可加 `--check-defaults`。软件、运行时或配置检查失败会使报告命令返回非零。
 
 ## 环境差异审计
 
 `audit-environment.sh` 是只读脚本，用于回答“当前机器和仓库声明差在哪里”：
 
-- 检查关键命令是否存在并输出版本。
+- 检查关键命令和运行时。Node 必须来自 fnm 选中的版本，Python 和 Java 的版本号须符合 `configs/runtimes/versions.sh` 或环境变量设置。Java 检查发行版输出的数字版本。
 - 用 `brew bundle check` 对比 `Brewfile.core` 和 `Brewfile`。
 - 对比 `~/.zshrc`、`~/.config/ghostty/config`、`~/.config/starship.toml`、`~/.tmux.conf` 和仓库配置。
 - 对比 `apply-macos-defaults.sh` 中声明的 macOS defaults 期望值。
@@ -157,7 +157,10 @@ make record-drill
 ./scripts/audit-environment.sh --strict
 ```
 
-这个脚本不会写入本机，也不会自动同步配置。确认差异需要写回仓库时，先执行 `./scripts/sync-back.sh --dry-run`。
+如果保留自定义系统偏好，只验收软件、运行时和配置时加 `--skip-defaults`。
+使用 `--skip-claude-version` 时只检查 Claude Code 命令是否存在，仍核对 Homebrew 清单。
+
+审计脚本不安装软件、不修改系统偏好，也不会同步配置。个别工具在输出版本时会初始化自己的缓存目录。确认差异需要写回仓库时，先执行 `./scripts/sync-back.sh --dry-run`。
 
 注意：默认会输出配置文件 diff，可能包含本机路径、代理地址或误写入配置的 token。公开粘贴报告前先审查，必要时使用 `--no-diff`。
 
@@ -183,7 +186,7 @@ make record-drill
 ./scripts/apply-macos-defaults.sh --restart-apps
 ```
 
-脚本执行前会导出相关 `defaults` 域到 `~/.macos-dev-setup-backup/<时间戳>/macos-defaults/`，便于事后对比和手动恢复。
+脚本先把每个域导出为 plist，再校验整批快照，全部成功后才写入偏好。备份地址为 `~/.macos-dev-setup-backup/<时间戳>.<随机后缀>/macos-defaults/`。可用 `BACKUP_DIR` 指定本次目录，已有快照不会被覆盖。回滚步骤见 [安全说明](../SECURITY.md#macos-defaults-安全行为)。
 
 ## 同步回仓库
 
